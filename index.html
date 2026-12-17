@@ -1,0 +1,247 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coin Collector 2.0</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10162b;color:white;font-family:Arial;text-align:center}
+header{padding:15px}
+h1{color:#ffd84d;margin:5px}
+#hud{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:10px}
+.stat{background:#263656;padding:10px 15px;border-radius:12px}
+canvas{width:min(96vw,900px);height:auto;display:block;margin:12px auto;border:3px solid #ffd84d;border-radius:15px}
+button{background:#ffd84d;color:#19233d;border:0;border-radius:12px;padding:12px 18px;margin:5px;font-weight:bold;font-size:16px;cursor:pointer}
+button:active{transform:scale(.95)}
+#controls button{width:75px;height:62px;font-size:24px;touch-action:none}
+#message{color:#ffe58c;min-height:25px}
+</style>
+</head>
+<body>
+<header>
+<h1>🪙 COIN COLLECTOR 2.0</h1>
+<p>Collect coins • Defeat enemies • Reach new levels!</p>
+</header>
+<div id="hud">
+<div class="stat">⭐ Score: <b id="score">0</b></div>
+<div class="stat">🏆 Best: <b id="best">0</b></div>
+<div class="stat">❤️ Lives: <b id="lives">3</b></div>
+<div class="stat">🌟 Level: <b id="level">1</b></div>
+</div>
+<canvas id="game" width="900" height="500"></canvas>
+<div>
+<button onclick="start()">▶ START</button>
+<button onclick="pause()">⏸ PAUSE</button>
+<button onclick="restart()">🔄 RESTART</button>
+<button onclick="soundOn=!soundOn">🔊 SOUND</button>
+</div>
+<div id="controls">
+<button id="left">⬅️</button>
+<button id="jump">⬆️</button>
+<button id="right">➡️</button>
+</div>
+<p id="message">Press START to begin!</p>
+<p><small>Keyboard: ← → Move | SPACE Jump</small></p>
+
+<script>
+const c=document.getElementById("game"),ctx=c.getContext("2d");
+const W=900,H=500,G=420;
+let score=0,lives=3,level=1,best=0,frame=0;
+let active=false,paused=false,ended=false,soundOn=true;
+let keys={},coins=[],enemies=[],stars=[];
+let p={x:90,y:G-48,w:38,h:48,vy:0,ground:true,inv:0};
+try{best=Number(localStorage.getItem("ccBest")||0)}catch(e){}
+document.getElementById("best").textContent=best;
+
+let audio;
+function beep(freq=600,duration=.08){
+ if(!soundOn)return;
+ try{
+  audio=audio||new(window.AudioContext||window.webkitAudioContext)();
+  let o=audio.createOscillator(),g=audio.createGain();
+  o.frequency.value=freq;o.connect(g);g.connect(audio.destination);
+  g.gain.setValueAtTime(.08,audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+duration);
+  o.start();o.stop(audio.currentTime+duration);
+ }catch(e){}
+}
+function ui(){
+ scoreEl.textContent=score;
+ livesEl.textContent=lives;
+ levelEl.textContent=level;
+ bestEl.textContent=best;
+}
+const scoreEl=document.getElementById("score"),
+livesEl=document.getElementById("lives"),
+levelEl=document.getElementById("level"),
+bestEl=document.getElementById("best");
+
+function coin(){
+ coins.push({x:100+Math.random()*690,y:175+Math.random()*190,r:14,phase:Math.random()*6});
+}
+function enemy(){
+ enemies.push({x:930,y:G-36,w:35,h:36,s:2.5+level*.45});
+}
+function start(){
+ if(ended){restart();return}
+ active=true;paused=false;
+ document.getElementById("message").textContent="Collect the coins!";
+ beep();
+}
+function pause(){
+ if(!active||ended)return;
+ paused=!paused;
+ document.getElementById("message").textContent=paused?"Paused":"Keep playing!";
+}
+function restart(){
+ score=0;lives=3;level=1;frame=0;
+ coins=[];enemies=[];stars=[];
+ p={x:90,y:G-48,w:38,h:48,vy:0,ground:true,inv:0};
+ ended=false;paused=false;active=true;
+ for(let i=0;i<7;i++)coin();
+ ui();
+ document.getElementById("message").textContent="Good luck!";
+ beep(800);
+}
+function gameOver(){
+ active=false;ended=true;
+ document.getElementById("message").textContent="GAME OVER! Score: "+score+" — Press RESTART";
+ beep(150,.4);
+}
+function collision(a,b){
+ return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+}
+function burst(x,y){
+ for(let i=0;i<12;i++)stars.push({x,y,vx:(Math.random()-.5)*7,vy:(Math.random()-.5)*7,life:28});
+}
+function update(){
+ if(!active||paused||ended)return;
+ frame++;
+ p.vx=0;
+ if(keys.left||keys.ArrowLeft||keys.a)p.vx=-5;
+ if(keys.right||keys.ArrowRight||keys.d)p.vx=5;
+ p.x=Math.max(0,Math.min(W-p.w,p.x+(p.vx||0)));
+ p.vy+=.65;p.y+=p.vy;
+ if(p.y+p.h>=G){p.y=G-p.h;p.vy=0;p.ground=true}
+ else p.ground=false;
+ if(p.inv>0)p.inv--;
+ if(frame%80===0)coin();
+ if(frame%(155-level*5||100)===0)enemy();
+
+ for(let i=coins.length-1;i>=0;i--){
+ let a=coins[i];a.phase+=.09;
+ if(collision(p,{x:a.x-12,y:a.y-12,w:24,h:24})){
+  coins.splice(i,1);score+=10;burst(a.x,a.y);beep(900);
+ }
+ }
+ for(let i=enemies.length-1;i>=0;i--){
+ let e=enemies[i];e.x-=e.s;
+ if(e.x+e.w<0){enemies.splice(i,1);continue}
+ if(p.inv===0&&collision(p,e)){
+  enemies.splice(i,1);lives--;p.inv=100;burst(p.x+18,p.y+20);beep(180,.2);
+  if(lives<=0)gameOver();
+ }
+ }
+ stars.forEach((s,i)=>{s.x+=s.vx;s.y+=s.vy;s.life--;if(s.life<=0)stars.splice(i,1)});
+ let newLevel=Math.floor(score/100)+1;
+ if(newLevel>level){level=newLevel;beep(1100,.2);document.getElementById("message").textContent="LEVEL "+level+"!";}
+ if(score>best){best=score;try{localStorage.setItem("ccBest",best)}catch(e){}}
+ ui();
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ let sky=ctx.createLinearGradient(0,0,0,500);
+ sky.addColorStop(0,"#42b9fa");sky.addColorStop(1,"#d7f4ff");
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+ // Sun
+ ctx.fillStyle="#fff18a";ctx.beginPath();ctx.arc(765,78,43,0,7);ctx.fill();
+
+ // Clouds
+ ctx.fillStyle="white";
+ for(let i=0;i<4;i++){
+ let x=(i*260-frame*.3)%(W+130);if(x<0)x+=W+130;
+ ctx.beginPath();ctx.arc(x,110+i%2*45,22,0,7);
+ ctx.arc(x+25,100+i%2*45,30,0,7);
+ ctx.arc(x+55,112+i%2*45,22,0,7);ctx.fill();
+ }
+ // Hills
+ ctx.fillStyle="#83d77d";ctx.beginPath();ctx.moveTo(0,G);
+ for(let x=0;x<=W;x+=10)ctx.lineTo(x,350+Math.sin(x*.012)*20);
+ ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+ ctx.fillStyle="#299b4b";ctx.fillRect(0,G,W,H-G);
+ ctx.fillStyle="#77d94c";ctx.fillRect(0,G,W,12);
+ for(let x=0;x<W;x+=45){ctx.fillStyle="#207b39";ctx.fillRect(x,G+30,20,5)}
+
+ // Coins
+ coins.forEach(a=>{
+ let r=a.r*(.75+Math.abs(Math.sin(a.phase))*.25);
+ ctx.fillStyle="#f6a800";ctx.beginPath();ctx.arc(a.x,a.y,r,0,7);ctx.fill();
+ ctx.strokeStyle="#fff3a3";ctx.lineWidth=4;ctx.stroke();
+ ctx.fillStyle="#fff";ctx.font="bold 18px Arial";ctx.textAlign="center";ctx.fillText("$",a.x,a.y+6);
+ });
+ // Enemies
+ enemies.forEach(e=>{
+ ctx.fillStyle="#d83252";ctx.fillRect(e.x,e.y,e.w,e.h);
+ ctx.fillStyle="white";ctx.fillRect(e.x+6,e.y+8,8,9);ctx.fillRect(e.x+22,e.y+8,8,9);
+ ctx.fillStyle="#222";ctx.fillRect(e.x+9,e.y+11,4,5);ctx.fillRect(e.x+25,e.y+11,4,5);
+ ctx.fillStyle="#75223d";ctx.fillRect(e.x+8,e.y+26,20,5);
+ });
+ // Player
+ if(p.inv===0||Math.floor(frame/6)%2===0){
+ ctx.fillStyle="#253d9b";ctx.fillRect(p.x+5,p.y+17,28,29);
+ ctx.fillStyle="#ffd0a1";ctx.beginPath();ctx.arc(p.x+19,p.y+12,15,0,7);ctx.fill();
+ ctx.fillStyle="#222";ctx.fillRect(p.x+11,p.y+8,4,5);ctx.fillRect(p.x+23,p.y+8,4,5);
+ ctx.fillStyle="#e94d4d";ctx.fillRect(p.x+5,p.y+39,12,9);ctx.fillRect(p.x+22,p.y+39,12,9);
+ ctx.fillStyle="#ffd54a";ctx.fillRect(p.x+3,p.y+17,32,5);
+ }
+ stars.forEach(s=>{
+ ctx.globalAlpha=Math.max(0,s.life/28);
+ ctx.fillStyle="#ffe45c";ctx.fillRect(s.x,s.y,6,6);ctx.globalAlpha=1;
+ });
+ if(!active&&!ended){
+ ctx.fillStyle="rgba(10,25,45,.48)";ctx.fillRect(0,0,W,H);
+ ctx.fillStyle="white";ctx.textAlign="center";ctx.font="bold 43px Arial";
+ ctx.fillText("COIN COLLECTOR",W/2,220);
+ ctx.font="22px Arial";ctx.fillText("Press START to begin!",W/2,265);
+ }
+ if(paused){
+ ctx.fillStyle="rgba(10,25,45,.6)";ctx.fillRect(0,0,W,H);
+ ctx.fillStyle="white";ctx.textAlign="center";ctx.font="bold 48px Arial";
+ ctx.fillText("PAUSED",W/2,250);
+ }
+ if(ended){
+ ctx.fillStyle="rgba(10,25,45,.65)";ctx.fillRect(0,0,W,H);
+ ctx.fillStyle="#ffe45c";ctx.textAlign="center";ctx.font="bold 48px Arial";
+ ctx.fillText("GAME OVER",W/2,220);
+ ctx.fillStyle="white";ctx.font="25px Arial";
+ ctx.fillText("Your score: "+score,W/2,265);
+ }
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+loop();
+
+document.addEventListener("keydown",e=>{
+ if(["ArrowLeft","ArrowRight"," ","ArrowUp"].includes(e.key))e.preventDefault();
+ keys[e.key]=true;
+ if((e.key===" "||e.key==="ArrowUp"||e.key==="w")&&p.ground&&active&&!paused){
+ p.vy=-13;p.ground=false;beep(450,.05);
+ }
+});
+document.addEventListener("keyup",e=>keys[e.key]=false);
+function hold(id,key){
+ let el=document.getElementById(id);
+ el.addEventListener("pointerdown",e=>{e.preventDefault();keys[key]=true});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>el.addEventListener(ev,()=>keys[key]=false));
+}
+hold("left","left");hold("right","right");
+document.getElementById("jump").addEventListener("pointerdown",e=>{
+ e.preventDefault();
+ if(p.ground&&active&&!paused){p.vy=-13;p.ground=false;beep(450,.05)}
+});
+for(let i=0;i<7;i++)coin();
+</script>
+</body>
+</html>
